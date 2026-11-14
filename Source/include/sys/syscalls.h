@@ -151,6 +151,8 @@
 #define SYSCALL_EVDEV_INJECT           275ULL
 #define SYSCALL_SET_CREDENTIALS        276ULL
 #define SYSCALL_PROCESS_SPAWN_ELF_ENV  277ULL
+#define SYSCALL_FILE_DEV_MMAP          278ULL
+#define SYSCALL_IOCTL_EX               176ULL
 #define SYSCALL_DISPLAY_KMS_MIRROR_DIRTY 272ULL
 #define SYSCALL_MEMFD_FROM_SHM         273ULL
 /* Bytes reserved for a shared-memory object (Kernel/Core/syscall/Syscall_Main.h). */
