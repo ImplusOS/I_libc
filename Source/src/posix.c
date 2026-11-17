@@ -36,6 +36,14 @@
 #include <stdio.h>
 #include <dlfcn.h>
 
+#ifndef CPU_RELAX_INSN
+#if defined(__aarch64__)
+#define CPU_RELAX_INSN "yield"
+#else
+#define CPU_RELAX_INSN "pause"
+#endif
+#endif
+
 typedef struct {
     uint32_t size;
     uint8_t  is_dir;
@@ -3660,7 +3668,7 @@ int pthread_spin_lock(pthread_spinlock_t *lock)
             #if defined(__aarch64__)
                 __asm__ volatile("yield" ::: "memory");
             #else
-                __asm__ volatile("pause" ::: "memory");
+                __asm__ volatile(CPU_RELAX_INSN ::: "memory");
             #endif
         }
     }

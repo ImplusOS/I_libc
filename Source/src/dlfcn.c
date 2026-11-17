@@ -349,7 +349,11 @@ static void dl_tls_set_fs(uint64_t tp)
 static uint64_t dl_get_tp(void)
 {
     uint64_t tp = 0;
+#if defined(__x86_64__)
     __asm__ volatile("movq %%fs:0, %0" : "=r"(tp));
+#elif defined(__aarch64__)
+    __asm__ volatile("mrs %0, tpidr_el0" : "=r"(tp));
+#endif
     return tp;
 }
 
