@@ -88,7 +88,8 @@ extern int32_t socket_set_option(int32_t sockfd, int32_t level,
 extern int32_t socket_get_option(int32_t sockfd, int32_t level,
                                  int32_t option, int32_t *value_out);
 extern int32_t socket_shutdown(int32_t sockfd, int32_t how);
-extern uint32_t dns_resolve(const char *hostname);
+/* DNS stub resolver, src/resolv.c. Host byte order; 0 = not resolved. */
+extern uint32_t __libc_dns_resolve(const char *hostname);
 
 typedef struct {
     uint32_t local_ip;
@@ -3309,7 +3310,7 @@ int getaddrinfo(const char *node, const char *service,
                 free(ai);
                 return EAI_NONAME;
             }
-            uint32_t resolved = dns_resolve(node);
+            uint32_t resolved = __libc_dns_resolve(node);
             if (resolved == 0u) {
                 free(sin);
                 free(ai);
@@ -3399,7 +3400,7 @@ struct hostent *gethostbyname(const char *name)
     hostname_buf[sizeof(hostname_buf) - 1] = '\0';
 
     if (inet_pton(AF_INET, name, &addr) <= 0) {
-        uint32_t resolved = dns_resolve(name);
+        uint32_t resolved = __libc_dns_resolve(name);
         if (resolved == 0u) {
             errno = ENOENT;
             return NULL;
