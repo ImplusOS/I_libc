@@ -50,11 +50,14 @@ typedef struct {
     uint8_t  exists;
 } os_file_stat_t;
 
+/* The kernel's vfs_dirent_t, as Userland/API/Source/File.h file_dirent_t
+ * mirrors it. It used to be a FAT-style record with an `attributes` byte the
+ * kernel never wrote, so readdir()'s d_type was the stack's leftovers. */
 typedef struct {
-    char     name[260];
+    char     name[256];
+    uint8_t  is_dir;
+    uint8_t  reserved[3];
     uint32_t size;
-    uint32_t first_cluster;
-    uint8_t  attributes;
 } os_file_dirent_t;
 
 typedef struct {
@@ -733,7 +736,7 @@ struct dirent* readdir(DIR* dirp)
 
     memset(&dirp->entry, 0, sizeof(dirp->entry));
     strncpy(dirp->entry.d_name, entry.name, sizeof(dirp->entry.d_name) - 1);
-    dirp->entry.d_type = (entry.attributes & 0x10u) ? DT_DIR : DT_REG;
+    dirp->entry.d_type = entry.is_dir ? DT_DIR : DT_REG;
     return &dirp->entry;
 }
 
@@ -846,10 +849,6 @@ int scandir(const char* dirp, struct dirent*** namelist,
 
 int gettimeofday(struct timeval* tv, struct timezone* tz)
 {
-    static int initialized = 0;
-    static time_t base_realtime_sec = 0;
-    static uint64_t base_uptime_ms = 0;
-
     if (tz) {
         tz->tz_minuteswest = 0;
         tz->tz_dsttime = 0;
@@ -858,23 +857,16 @@ int gettimeofday(struct timeval* tv, struct timezone* tz)
         return 0;
     }
 
-    uint64_t now_ms = get_uptime_ms();
-    if (!initialized) {
-        rtc_time_t rtc;
-        if (sys_get_rtc_time(&rtc) == 0) {
-            base_realtime_sec = (time_t)date_to_epoch_secs(
-                (int)rtc.year, (int)rtc.month, (int)rtc.day,
-                (int)rtc.hour, (int)rtc.minute, (int)rtc.second);
-        } else {
-            base_realtime_sec = 0;
-        }
-        base_uptime_ms = now_ms;
-        initialized = 1;
+    struct timespec now;
+    int64_t result = (int64_t)syscall2(SYSCALL_CLOCK_GETTIME,
+                                       (uint64_t)CLOCK_REALTIME,
+                                       (uint64_t)(uintptr_t)&now);
+    if (result < 0) {
+        posix_set_errno_from_status((int32_t)result);
+        return -1;
     }
-
-    uint64_t elapsed_ms = now_ms - base_uptime_ms;
-    tv->tv_sec = base_realtime_sec + (time_t)(elapsed_ms / 1000ULL);
-    tv->tv_usec = (suseconds_t)((elapsed_ms % 1000ULL) * 1000ULL);
+    tv->tv_sec = now.tv_sec;
+    tv->tv_usec = (suseconds_t)(now.tv_nsec / 1000L);
     return 0;
 }
 
@@ -2564,24 +2556,14 @@ static int64_t date_to_epoch_secs(int year, int mon, int day,
 int clock_gettime(clockid_t clk_id, struct timespec *tp)
 {
     if (!tp) { errno = EINVAL; return -1; }
-    if (clk_id == CLOCK_MONOTONIC ||
-        clk_id == CLOCK_PROCESS_CPUTIME_ID ||
-        clk_id == CLOCK_THREAD_CPUTIME_ID)
-    {
-        uint64_t ms = get_uptime_ms();
-        tp->tv_sec  = (time_t)(ms / 1000ULL);
-        tp->tv_nsec = (long)((ms % 1000ULL) * 1000000L);
-        return 0;
+    int64_t result = (int64_t)syscall2(SYSCALL_CLOCK_GETTIME,
+                                       (uint64_t)(int64_t)clk_id,
+                                       (uint64_t)(uintptr_t)tp);
+    if (result < 0) {
+        posix_set_errno_from_status((int32_t)result);
+        return -1;
     }
-    if (clk_id == CLOCK_REALTIME) {
-        struct timeval tv;
-        if (gettimeofday(&tv, NULL) < 0) return -1;
-        tp->tv_sec = tv.tv_sec;
-        tp->tv_nsec = (long)tv.tv_usec * 1000L;
-        return 0;
-    }
-    errno = EINVAL;
-    return -1;
+    return 0;
 }
 
 ssize_t getrandom(void *buffer, size_t length, unsigned int flags)
@@ -2620,9 +2602,15 @@ int getentropy(void *buffer, size_t length)
 
 int clock_settime(clockid_t clk_id, const struct timespec *tp)
 {
-    (void)clk_id; (void)tp;
-    errno = ENOTSUP;
-    return -1;
+    if (!tp) { errno = EINVAL; return -1; }
+    int64_t result = (int64_t)syscall2(SYSCALL_CLOCK_SETTIME,
+                                       (uint64_t)(int64_t)clk_id,
+                                       (uint64_t)(uintptr_t)tp);
+    if (result < 0) {
+        posix_set_errno_from_status((int32_t)result);
+        return -1;
+    }
+    return 0;
 }
 
 int clock_getres(clockid_t clk_id, struct timespec *res)
