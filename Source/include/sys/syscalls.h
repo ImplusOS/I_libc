@@ -145,7 +145,11 @@
 #define SYSCALL_WIFI_CONNECT           264ULL
 #define SYSCALL_WIFI_DISCONNECT        265ULL
 #define SYSCALL_WIFI_GET_STATUS        266ULL
-#define SYSCALL_NET_GET_DHCP_DNS       267ULL
+/* 267 was SYSCALL_NET_GET_DHCP_DNS (DHCP is the com.ImplusOS.dhcpclient
+ * service now; the nameserver is in /etc/resolv.conf). */
+#define SYSCALL_NET_GET_LINK           282ULL
+#define SYSCALL_NET_SET_IPV4           283ULL
+#define SYSCALL_UDP_SEND_FROM          284ULL
 #define SYSCALL_READ_KERNEL_LOG        268ULL
 #define SYSCALL_MEMFD_SHM_HANDLE       269ULL
 /* Foreign-server bring-up: see Kernel/Core/syscall/Syscall_Main.h. */

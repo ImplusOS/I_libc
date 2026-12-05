@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* Native syscall wrappers (Userland/Source/Syscalls.c). */
@@ -29,7 +30,9 @@ extern int32_t tcp_send(int32_t conn_id, const void *data, uint16_t len);
 extern int32_t tcp_recv(int32_t conn_id, void *buf, uint16_t buf_len);
 extern int32_t tcp_close(int32_t conn_id);
 extern int32_t tcp_get_state(int32_t conn_id);
-extern uint32_t net_get_dhcp_dns_server(void);
+extern int32_t file_open(const char *path, uint64_t flags);
+extern int64_t file_read(int32_t fd, void *buffer, uint64_t len);
+extern int32_t file_close(int32_t fd);
 extern uint64_t get_uptime_ms(void);
 extern void process_yield(void);
 extern int32_t process_get_current_pid(void);
@@ -41,7 +44,11 @@ uint32_t __libc_dns_resolve(const char *hostname);
 #define RESOLV_TCP_STATE_ESTABLISHED 4
 #define RESOLV_TCP_STATE_CLOSE_WAIT  7
 
+/* Only when /etc/resolv.conf names no server (the image ships one naming
+ * this, and com.ImplusOS.dhcpclient rewrites it with each lease). */
 #define DNS_FALLBACK_SERVER 0x0A000203u /* 10.0.2.3, QEMU user-net */
+#define RESOLV_CONF_PATH "/etc/resolv.conf"
+#define RESOLV_CONF_MAX_BYTES 4096u
 #define DNS_REMOTE_PORT 53u
 #define DNS_EPHEMERAL_PORT_FIRST 49152u
 #define DNS_EPHEMERAL_PORT_COUNT 16384u
@@ -441,6 +448,73 @@ static uint32_t dns_query(const char *hostname, uint32_t dns_server_ip)
     return result.address;
 }
 
+/* "a.b.c.d" at *p (host byte order), advancing *p; false unless it parses. */
+static bool resolv_parse_ipv4(const char **p, uint32_t *out)
+{
+    const char *s = *p;
+    uint32_t addr = 0u;
+    for (int part = 0; part < 4; ++part) {
+        uint32_t v = 0u;
+        int digits = 0;
+        while (*s >= '0' && *s <= '9' && digits < 3) {
+            v = v * 10u + (uint32_t)(*s - '0');
+            ++s;
+            ++digits;
+        }
+        if (digits == 0 || v > 255u) return false;
+        addr = (addr << 8) | v;
+        if (part < 3) {
+            if (*s != '.') return false;
+            ++s;
+        }
+    }
+    if (*s != '\0' && *s != ' ' && *s != '\t' && *s != '\n' &&
+        *s != '\r' && *s != '#' && *s != ';') {
+        return false; /* an IPv6 address, or garbage */
+    }
+    *p = s;
+    *out = addr;
+    return true;
+}
+
+/* The first IPv4 "nameserver" of /etc/resolv.conf, 0 if there is none --
+ * the same file glibc's resolver reads, so native and Linux programs ask
+ * the same server. */
+static uint32_t resolv_conf_nameserver(void)
+{
+    int32_t fd = file_open(RESOLV_CONF_PATH, 0);
+    if (fd < 0) return 0u;
+    char *buf = (char *)malloc(RESOLV_CONF_MAX_BYTES);
+    if (buf == NULL) {
+        file_close(fd);
+        return 0u;
+    }
+    int64_t n = file_read(fd, buf, RESOLV_CONF_MAX_BYTES - 1u);
+    file_close(fd);
+    uint32_t server = 0u;
+    if (n > 0) {
+        buf[n] = '\0';
+        const char *line = buf;
+        while (server == 0u && *line != '\0') {
+            while (*line == ' ' || *line == '\t') ++line;
+            if (strncmp(line, "nameserver", 10) == 0 &&
+                (line[10] == ' ' || line[10] == '\t')) {
+                const char *p = line + 10;
+                while (*p == ' ' || *p == '\t') ++p;
+                uint32_t addr = 0u;
+                if (resolv_parse_ipv4(&p, &addr) && addr != 0u) {
+                    server = addr;
+                }
+            }
+            const char *eol = strchr(line, '\n');
+            if (eol == NULL) break;
+            line = eol + 1;
+        }
+    }
+    free(buf);
+    return server;
+}
+
 /* Resolve <hostname> to an IPv4 address (host byte order), 0 on failure.
  * Numeric addresses are left to the caller (inet_pton). */
 uint32_t __libc_dns_resolve(const char *hostname)
@@ -450,9 +524,10 @@ uint32_t __libc_dns_resolve(const char *hostname)
         return 0u;
     }
 
-    /* Prefer the server DHCP leased us (real network, Wi-Fi once
-     * associated) over the QEMU user-mode-NAT default. */
-    uint32_t server = net_get_dhcp_dns_server();
+    /* The server of the DHCP lease (real network, Wi-Fi once associated)
+     * once com.ImplusOS.dhcpclient has written it, the image's default
+     * until then. */
+    uint32_t server = resolv_conf_nameserver();
     if (server == 0u) server = DNS_FALLBACK_SERVER;
     return dns_query(hostname, server);
 }
