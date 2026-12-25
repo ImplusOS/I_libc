@@ -1,22 +1,21 @@
 #ifndef _NETINET_TCP_H
 #define _NETINET_TCP_H
 
-/* TCP socket options */
-#define TCP_NODELAY        0x01  /* don't delay send to coalesce packets */
-#define TCP_MAXSEG         0x02  /* set maximum segment size */
-#define TCP_CORK           0x03  /* control sending of partial frames */
-#define TCP_KEEPIDLE       0x04  /* start keepalives after this period */
-#define TCP_KEEPINTVL      0x05  /* interval between keepalives */
-#define TCP_KEEPCNT        0x06  /* number of keepalives before death */
-#define TCP_SYNCNT         0x07  /* number of SYN retransmits */
-#define TCP_LINGER2        0x08  /* lifetime of orphaned FIN-WAIT-2 state */
-#define TCP_DEFER_ACCEPT   0x09  /* wake up listener only when data arrive */
-#define TCP_WINDOW_CLAMP   0x0a  /* bound advertised window */
-#define TCP_INFO           0x0b  /* retrieve tcp_info structure */
-#define TCP_QUICKACK       0x0c  /* block/reenable quick acks */
+#define TCP_NODELAY        0x01
+#define TCP_MAXSEG         0x02
+#define TCP_CORK           0x03
+#define TCP_KEEPIDLE       0x04
+#define TCP_KEEPINTVL      0x05
+#define TCP_KEEPCNT        0x06
+#define TCP_SYNCNT         0x07
+#define TCP_LINGER2        0x08
+#define TCP_DEFER_ACCEPT   0x09
+#define TCP_WINDOW_CLAMP   0x0a
+#define TCP_INFO           0x0b
+#define TCP_QUICKACK       0x0c
 
-#define TCP_CONGESTION     0x0d  /* congestion control algorithm */
-#define TCP_MD5SIG         0x0e  /* TCP MD5 Signature (RFC2385) */
+#define TCP_CONGESTION     0x0d
+#define TCP_MD5SIG         0x0e
 #define TCP_THIN_LINEAR_TIMEOUTS 0x0f
 #define TCP_THIN_DUPACK    0x10
 #define TCP_USER_TIMEOUT   0x11
@@ -29,7 +28,6 @@
 #define TCP_SAVED_SYN      0x17
 #define TCP_REPAIR_WINDOW  0x18
 
-/* TCP_INFO socket option */
 struct tcp_info {
     uint8_t  tcpi_state;
     uint8_t  tcpi_ca_state;
@@ -64,4 +62,4 @@ struct tcp_info {
     uint32_t tcpi_total_retrans;
 };
 
-#endif /* _NETINET_TCP_H */
+#endif

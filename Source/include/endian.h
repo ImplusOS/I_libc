@@ -23,4 +23,3 @@
 #if defined(__ORDER_BIG_ENDIAN__)
 #define __ORDER_BIG_ENDIAN __ORDER_BIG_ENDIAN__
 #endif
-

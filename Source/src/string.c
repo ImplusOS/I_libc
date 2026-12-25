@@ -24,11 +24,6 @@ void* memset(void* ptr, int v, size_t n)
     uint64_t *wp = (uint64_t *)(p + head);
     size_t remaining = n - head;
 
-    /* Straight-line 64-byte groups instead of one loop trip per word: in
-     * the kernel (-mgeneral-regs-only) every store is eight bytes, so this
-     * removes seven of eight branch/pointer-update cycles per 64 bytes in
-     * the shadow-buffer fills and present blits; in userland (-O2) GCC
-     * merges the adjacent stores into 16-byte SSE ones. */
     while (remaining >= 64) {
         wp[0] = fill64; wp[1] = fill64;
         wp[2] = fill64; wp[3] = fill64;
@@ -62,11 +57,6 @@ void *memmove(void *dst, const void *src, size_t n)
         return memcpy(dst, src, n);
     }
 
-    /* Backwards through the overlap, gathering 32 bytes into locals before
-     * any store goes out: the old one-word-per-iteration loop paid four
-     * extra branch/pointer-update trips for the same bytes. The word loads
-     * go through memcpy so strictly-alignment-constrained targets keep
-     * letting the compiler split them. */
     size_t i = n;
     while (i >= 32) {
         i -= 32;
@@ -108,19 +98,10 @@ void* memcpy(void* dst, const void* src, size_t n)
         head++;
     }
     size_t remaining = n - head;
-    /* memcpy() forbids overlap; telling GCC that lets the userland build
-     * vectorize this pass into 16-byte SSE stores (the kernel build stays
-     * scalar because of -mgeneral-regs-only). */
+
     uint64_t * __restrict dw = (uint64_t *)(d + head);
     const uint64_t * __restrict sw = (const uint64_t *)(s + head);
 
-    /* Straight-line unroll: each 64-byte pass gathers its loads into locals
-     * first, so there is no load->store->increment dependency chain and no
-     * per-word loop overhead. This burns through every window-manager
-     * shadow->framebuffer blit and shadow blend copy per frame. Under -O2
-     * in userland GCC merges the adjacent stores into 16-byte SSE ones; in
-     * the -mgeneral-regs-only kernel it is still eight independent
-     * word-copies per pass instead of eight loop trips. */
     while (remaining >= 64) {
         uint64_t a0 = sw[0], a1 = sw[1], a2 = sw[2], a3 = sw[3];
         uint64_t a4 = sw[4], a5 = sw[5], a6 = sw[6], a7 = sw[7];

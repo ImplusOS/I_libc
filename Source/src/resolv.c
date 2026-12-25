@@ -1,23 +1,9 @@
-/*
- * DNS stub resolver behind the POSIX name-lookup API (getaddrinfo(),
- * gethostbyname() in posix.c).
- *
- * Applications resolve names through <netdb.h>; this file is the only place
- * that speaks the DNS wire protocol. It sends an A query over UDP to the
- * DHCP-leased server (falling back to QEMU user-net's 10.0.2.3), retries
- * over TCP when the answer is truncated, and keeps a small per-process
- * TTL cache.
- *
- * Addresses cross the internal interface in host byte order; 0 means
- * "not resolved".
- */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* Native syscall wrappers (Userland/Source/Syscalls.c). */
 extern bool udp_send(uint32_t dst_ipv4_addr, uint16_t src_port,
                      uint16_t dst_port, const void *payload,
                      uint16_t payload_len);
@@ -39,14 +25,11 @@ extern int32_t process_get_current_pid(void);
 
 uint32_t __libc_dns_resolve(const char *hostname);
 
-/* Kernel TCP states (Userland/API/Source/Network.h). */
 #define RESOLV_TCP_STATE_SYN_SENT    2
 #define RESOLV_TCP_STATE_ESTABLISHED 4
 #define RESOLV_TCP_STATE_CLOSE_WAIT  7
 
-/* Only when /etc/resolv.conf names no server (the image ships one naming
- * this, and com.ImplusOS.dhcpclient rewrites it with each lease). */
-#define DNS_FALLBACK_SERVER 0x0A000203u /* 10.0.2.3, QEMU user-net */
+#define DNS_FALLBACK_SERVER 0x0A000203u
 #define RESOLV_CONF_PATH "/etc/resolv.conf"
 #define RESOLV_CONF_MAX_BYTES 4096u
 #define DNS_REMOTE_PORT 53u
@@ -392,8 +375,8 @@ static uint32_t dns_query(const char *hostname, uint32_t dns_server_ip)
     uint16_t txid = dns_rand_txid();
     query[0] = (uint8_t)(txid >> 8);
     query[1] = (uint8_t)txid;
-    query[2] = 0x01u; /* RD */
-    query[5] = 0x01u; /* QDCOUNT = 1 */
+    query[2] = 0x01u;
+    query[5] = 0x01u;
 
     uint16_t query_len = 12u;
     uint16_t name_len = dns_encode_name(query + query_len,
@@ -418,8 +401,7 @@ static uint32_t dns_query(const char *hostname, uint32_t dns_server_ip)
 
         uint64_t deadline = get_uptime_ms() + DNS_REQUEST_TIMEOUT_MS;
         while (get_uptime_ms() < deadline) {
-            /* udp_recv() hands back an 8-byte header (payload length in
-             * bytes 6..7, little-endian) followed by the datagram. */
+
             uint8_t buffer[DNS_MAX_UDP_RECV_BYTES];
             int32_t received = udp_recv(local_port, buffer, sizeof(buffer));
             if (received <= 8) {
@@ -448,7 +430,6 @@ static uint32_t dns_query(const char *hostname, uint32_t dns_server_ip)
     return result.address;
 }
 
-/* "a.b.c.d" at *p (host byte order), advancing *p; false unless it parses. */
 static bool resolv_parse_ipv4(const char **p, uint32_t *out)
 {
     const char *s = *p;
@@ -470,16 +451,13 @@ static bool resolv_parse_ipv4(const char **p, uint32_t *out)
     }
     if (*s != '\0' && *s != ' ' && *s != '\t' && *s != '\n' &&
         *s != '\r' && *s != '#' && *s != ';') {
-        return false; /* an IPv6 address, or garbage */
+        return false;
     }
     *p = s;
     *out = addr;
     return true;
 }
 
-/* The first IPv4 "nameserver" of /etc/resolv.conf, 0 if there is none --
- * the same file glibc's resolver reads, so native and Linux programs ask
- * the same server. */
 static uint32_t resolv_conf_nameserver(void)
 {
     int32_t fd = file_open(RESOLV_CONF_PATH, 0);
@@ -515,8 +493,6 @@ static uint32_t resolv_conf_nameserver(void)
     return server;
 }
 
-/* Resolve <hostname> to an IPv4 address (host byte order), 0 on failure.
- * Numeric addresses are left to the caller (inet_pton). */
 uint32_t __libc_dns_resolve(const char *hostname)
 {
     if (hostname == NULL || hostname[0] == '\0' ||
@@ -524,9 +500,6 @@ uint32_t __libc_dns_resolve(const char *hostname)
         return 0u;
     }
 
-    /* The server of the DHCP lease (real network, Wi-Fi once associated)
-     * once com.ImplusOS.dhcpclient has written it, the image's default
-     * until then. */
     uint32_t server = resolv_conf_nameserver();
     if (server == 0u) server = DNS_FALLBACK_SERVER;
     return dns_query(hostname, server);

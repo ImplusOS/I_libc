@@ -83,4 +83,4 @@ static inline int fesetenv(const fenv_t *envp)          { (void)envp; return 0; 
 static inline int feholdexcept(fenv_t *envp)            { if (envp) *envp = 0u; return 0; }
 static inline int feupdateenv(const fenv_t *envp)       { (void)envp; return 0; }
 
-#endif /* _FENV_H */
+#endif

@@ -1,4 +1,3 @@
-// libc/I_libc/src/stdlib.c
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -40,13 +39,13 @@ static int g_atexit_count = 0;
 #define NUM_BINS 16u
 
 typedef struct malloc_block {
-    size_t size;                    // Payload size (in bytes)
-    size_t prev_size;               // Size of previous physical block payload (0 if none / start of arena)
-    int free;                       // 1 if free, 0 if allocated
-    int is_arena_end;               // 1 if this block is the last block of an arena
-    struct malloc_block *next_free; // Next free block in size bin
-    struct malloc_block *prev_free; // Prev free block in size bin
-    size_t reserved;                // Padding to align struct size to 16 bytes
+    size_t size;
+    size_t prev_size;
+    int free;
+    int is_arena_end;
+    struct malloc_block *next_free;
+    struct malloc_block *prev_free;
+    size_t reserved;
 } malloc_block_t;
 
 _Static_assert((sizeof(malloc_block_t) % MALLOC_ALIGNMENT) == 0u,
@@ -119,7 +118,7 @@ static void malloc_split_block(malloc_block_t *block, size_t size)
 
     size_t remaining = block->size - size - sizeof(malloc_block_t);
     malloc_block_t *remainder = (malloc_block_t *)((unsigned char *)(block + 1) + size);
-    
+
     remainder->size = remaining;
     remainder->prev_size = size;
     remainder->free = 1;
@@ -235,7 +234,6 @@ void free(void* p) {
 
     block->free = 1;
 
-    // Coalesce with right (next) physical neighbor
     if (!block->is_arena_end) {
         malloc_block_t *next_phys = (malloc_block_t *)((unsigned char *)(block + 1) + block->size);
         if (next_phys->free) {
@@ -249,7 +247,6 @@ void free(void* p) {
         }
     }
 
-    // Coalesce with left (prev) physical neighbor
     if (block->prev_size > 0) {
         malloc_block_t *prev_phys = (malloc_block_t *)((unsigned char *)block - block->prev_size - sizeof(malloc_block_t));
         if (prev_phys->free) {
@@ -350,7 +347,6 @@ int posix_memalign(void **memptr, size_t alignment, size_t size)
         return 0;
     }
 
-    /* MALLOC_ALIGNMENT is 64. Any requirement up to 64 bytes is naturally met */
     if (alignment > MALLOC_ALIGNMENT) {
         return EINVAL;
     }
@@ -583,12 +579,6 @@ unsigned long long strtoull(const char* nptr, char** endptr, int base)
     return acc;
 }
 
-/* Decimal float parsing is compiled out of the kernel build. The kernel is
- * built with -mgeneral-regs-only so that a syscall or interrupt can never
- * clobber the interrupted userland thread's FPU/SSE registers (see
- * Kernel/Source/config/arch.mk), and these are the only functions in this
- * translation unit that need those registers. Nothing in the kernel calls
- * them. */
 #ifndef KERNEL
 double strtod(const char* nptr, char** endptr)
 {
@@ -663,7 +653,7 @@ double atof(const char* nptr)
 {
     return strtod(nptr, NULL);
 }
-#endif /* !KERNEL */
+#endif
 
 int atoi(const char* nptr) {
     return (int)strtol(nptr, (char**)0, 10);

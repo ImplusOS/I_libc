@@ -88,7 +88,6 @@ float cbrtf(float x);
 float roundf(float x);
 float truncf(float x);
 
-/* float variants */
 float sinf(float x);
 float cosf(float x);
 float tanf(float x);
@@ -116,7 +115,6 @@ float fminf(float x, float y);
 float fmaxf(float x, float y);
 float fmodf(float x, float y);
 
-/* Bessel functions */
 double j0(double x);
 double j1(double x);
 double jn(int n, double x);
@@ -125,7 +123,6 @@ double y1(double x);
 double yn(int n, double x);
 float ldexpf(float x, int exp);
 
-/* long double variants */
 long double sinl(long double x);
 long double cosl(long double x);
 long double tanl(long double x);

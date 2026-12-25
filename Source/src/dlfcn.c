@@ -1,23 +1,3 @@
-/*
- * ImplusOS user-space dynamic linker (ld-linux-x86-64.so.2 equivalent).
- *
- * Loads ELF shared objects (ET_DYN, x86-64, RELA), resolves DT_NEEDED
- * dependencies, binds symbols against the global scope, applies dynamic
- * relocations (including TLS), and provides dlopen/dlsym/dlclose/dlerror.
- *
- * TLS layout (verified against x86_64-elf-gcc 16 + binutils):
- *   - Code accesses TLS as:  mov %fs:0,reg ; var at disp(reg)
- *   - [TP] must equal TP (self pointer), where TP = FS base.
- *   - The main executable's static TLS block starts at
- *     TP - align_up(main_memsz, main_p_align)  (negative offsets).
- *   - Shared object blocks are placed above the TCB header at TP+0x10.
- *   - Module offsets relative to TP (rel_tp): main is negative,
- *     shared objects are positive.
- *
- * All relocations are bound eagerly (RTLD_LAZY is accepted but ignored);
- * GOT/PLT entries are therefore resolved before any library code runs.
- */
-
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -51,10 +31,6 @@ extern int32_t file_close(int32_t fd);
 #define DL_MAX_NEEDED       32
 #define DL_MAX_TLS_MODULES  32
 #define DL_MAX_THREAD_TLS  256
-
-/* ------------------------------------------------------------------ */
-/* ELF64 definitions (freestanding, no system elf.h available).       */
-/* ------------------------------------------------------------------ */
 
 #define ELFCLASS64 2
 #define ELFDATA2LSB 1
@@ -184,10 +160,6 @@ typedef struct {
     int64_t r_addend;
 } Elf64_Rela;
 
-/* ------------------------------------------------------------------ */
-/* Core data structures.                                              */
-/* ------------------------------------------------------------------ */
-
 typedef struct dso dso_t;
 
 struct dso {
@@ -280,7 +252,6 @@ typedef struct {
     uint64_t ti_offset;
 } tls_index;
 
-/* Symbols exported by the dynamic linker itself (it has no ELF symtab). */
 extern void* __tls_get_addr(tls_index* ti);
 static const char g_linker_strtab[] = "__tls_get_addr\0";
 static const Elf64_Sym g_linker_syms[] = {
@@ -288,7 +259,7 @@ static const Elf64_Sym g_linker_syms[] = {
         .st_name = 0,
         .st_info = (uint8_t)((STB_GLOBAL << 4) | STT_FUNC),
         .st_other = 0,
-        .st_shndx = 0xFFF1u, /* SHN_ABS */
+        .st_shndx = 0xFFF1u,
         .st_value = (uint64_t)(uintptr_t)&__tls_get_addr,
         .st_size = 0,
     },
@@ -297,10 +268,6 @@ static dso_t g_linker_dso;
 
 static void dl_ensure_init(void);
 static thread_tls_t* dl_tls_find_thread(int32_t tid);
-
-/* ------------------------------------------------------------------ */
-/* Small helpers.                                                     */
-/* ------------------------------------------------------------------ */
 
 static uint64_t dl_align_up(uint64_t value, uint64_t align)
 {
@@ -371,10 +338,6 @@ static const Elf64_Sym* dl_dynsym_at(dso_t* d, uint64_t index)
     if (offset + sizeof(Elf64_Sym) > end - start) return NULL;
     return &d->symtab[index];
 }
-
-/* ------------------------------------------------------------------ */
-/* Hash table based symbol lookup.                                    */
-/* ------------------------------------------------------------------ */
 
 static uint32_t dl_elf_hash(const char* name)
 {
@@ -541,10 +504,6 @@ static uint64_t dl_symbol_value(dso_t* def, const Elf64_Sym* sym)
     return def->bias + sym->st_value;
 }
 
-/* ------------------------------------------------------------------ */
-/* File reading.                                                      */
-/* ------------------------------------------------------------------ */
-
 static uint8_t* dl_read_whole_file(const char* path, uint64_t* size_out)
 {
     int32_t fd = file_open(path, O_RDONLY);
@@ -578,10 +537,6 @@ static uint8_t* dl_read_whole_file(const char* path, uint64_t* size_out)
     *size_out = size;
     return buffer;
 }
-
-/* ------------------------------------------------------------------ */
-/* TLS layout.                                                        */
-/* ------------------------------------------------------------------ */
 
 static int dl_tls_register_main(void)
 {
@@ -699,8 +654,6 @@ static int dl_tls_pool_extend(thread_tls_t* entry)
     memset((void*)(uintptr_t)pool, 0, total);
     dl_tls_pool_fill(pool, tp);
 
-    /* Preserve live TLS values: existing module blocks keep their
-     * TP-relative offsets, so the whole old pool region can be copied. */
     if (old_total > 0) {
         memcpy((void*)(uintptr_t)(tp - old_total),
                (void*)(uintptr_t)old_pool, old_total);
@@ -716,7 +669,6 @@ static int dl_tls_pool_extend(thread_tls_t* entry)
     return 0;
 }
 
-/* Must be called with the dl lock held. */
 static void dl_tls_ensure_pool_locked(void)
 {
     if (g_tls_module_count == 0) return;
@@ -752,10 +704,6 @@ static thread_tls_t* dl_tls_find_thread(int32_t tid)
     return NULL;
 }
 
-/* ------------------------------------------------------------------ */
-/* Dynamic relocation processing.                                     */
-/* ------------------------------------------------------------------ */
-
 static int dl_apply_rela_list(dso_t* d, const Elf64_Rela* rela,
     uint64_t count)
 {
@@ -774,7 +722,7 @@ static int dl_apply_rela_list(dso_t* d, const Elf64_Rela* rela,
         }
 
         if (type == R_X86_64_TLSGD || type == R_X86_64_TLSLD) {
-            /* Link-time translation is already position independent. */
+
             continue;
         }
 
@@ -935,10 +883,6 @@ static int dl_apply_relocations(dso_t* d)
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* Segment protection.                                                */
-/* ------------------------------------------------------------------ */
-
 static int dl_apply_segment_protection(dso_t* d, const Elf64_Phdr* loads,
     int load_count, uint64_t min_vaddr)
 {
@@ -962,10 +906,6 @@ static int dl_apply_segment_protection(dso_t* d, const Elf64_Phdr* loads,
     }
     return 0;
 }
-
-/* ------------------------------------------------------------------ */
-/* Shared object loading.                                             */
-/* ------------------------------------------------------------------ */
 
 static int dl_dso_exists(const char* path, dso_t** existing)
 {
@@ -1299,7 +1239,6 @@ static int dl_load_one(const char* path, int flags, dso_t** out,
     uint64_t tls_cursor_before = g_tls_dso_cursor;
     int tls_registered = 0;
 
-    /* Resolve DT_NEEDED dependencies (registration first for cycles). */
     for (uint64_t i = 0; i < 4096; i++) {
         const Elf64_Dyn* tag = &d->dyn[i];
         if (tag->d_tag == DT_NULL) break;
@@ -1327,7 +1266,6 @@ static int dl_load_one(const char* path, int flags, dso_t** out,
         d->needed[d->needed_count++] = dep;
     }
 
-    /* TLS layout slot. */
     if (tls_phdr != NULL) {
         if (dl_tls_register_dso(d) < 0) {
             munmap(map_addr, image_size);
@@ -1355,7 +1293,6 @@ static int dl_load_one(const char* path, int flags, dso_t** out,
         }
     }
 
-    /* Bind relocations. */
     if (dl_apply_relocations(d) < 0) {
         if (tls_registered) {
             g_tls_module_count--;
@@ -1368,7 +1305,6 @@ static int dl_load_one(const char* path, int flags, dso_t** out,
         return -1;
     }
 
-    /* Protect segments per program header. */
     if (dl_apply_segment_protection(d, loads, load_count, min_vaddr) < 0) {
         if (tls_registered) {
             g_tls_module_count--;
@@ -1399,10 +1335,6 @@ static int dl_load_one(const char* path, int flags, dso_t** out,
     *out = d;
     return 0;
 }
-
-/* ------------------------------------------------------------------ */
-/* Public API.                                                        */
-/* ------------------------------------------------------------------ */
 
 void* dlopen(const char* filename, int flags)
 {
@@ -1455,7 +1387,6 @@ void* dlopen(const char* filename, int flags)
         return NULL;
     }
 
-    /* Run initializers outside the lock (they may call dlopen). */
     for (int i = 0; i < loaded_count; i++) {
         dl_run_init(loaded[i]);
     }
@@ -1641,10 +1572,6 @@ char* dlerror(void)
     return result;
 }
 
-/* ------------------------------------------------------------------ */
-/* TLS support.                                                       */
-/* ------------------------------------------------------------------ */
-
 static void* dl_tls_get_addr(tls_index* ti)
 {
     dl_lock();
@@ -1664,10 +1591,6 @@ void* __tls_get_addr(tls_index* ti)
 {
     return dl_tls_get_addr(ti);
 }
-
-/* ------------------------------------------------------------------ */
-/* Thread hooks (called by the pthread implementation).               */
-/* ------------------------------------------------------------------ */
 
 void implus_dl_thread_init(void)
 {
@@ -1698,10 +1621,6 @@ void implus_dl_thread_cleanup(void)
     }
     dl_unlock();
 }
-
-/* ------------------------------------------------------------------ */
-/* Linker pseudo-DSO and one-time initialization.                     */
-/* ------------------------------------------------------------------ */
 
 static void dl_init(void)
 {

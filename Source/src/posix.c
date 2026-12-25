@@ -50,9 +50,6 @@ typedef struct {
     uint8_t  exists;
 } os_file_stat_t;
 
-/* The kernel's vfs_dirent_t, as Userland/API/Source/File.h file_dirent_t
- * mirrors it. It used to be a FAT-style record with an `attributes` byte the
- * kernel never wrote, so readdir()'s d_type was the stack's leftovers. */
 typedef struct {
     char     name[256];
     uint8_t  is_dir;
@@ -99,7 +96,7 @@ extern int32_t socket_set_option(int32_t sockfd, int32_t level,
 extern int32_t socket_get_option(int32_t sockfd, int32_t level,
                                  int32_t option, int32_t *value_out);
 extern int32_t socket_shutdown(int32_t sockfd, int32_t how);
-/* DNS stub resolver, src/resolv.c. Host byte order; 0 = not resolved. */
+
 extern uint32_t __libc_dns_resolve(const char *hostname);
 
 typedef struct {
@@ -3741,8 +3738,6 @@ int pthread_atfork(void (*prepare)(void), void (*parent)(void), void (*child)(vo
     return 0;
 }
 
-/* ---- Semaphore ---- */
-
 int sem_init(sem_t *sem, int pshared, unsigned int value)
 {
     if (!sem) return -1;
@@ -3817,9 +3812,6 @@ int sem_getvalue(sem_t *sem, int *sval)
     return 0;
 }
 
-
-/* ---- uname ---- */
-
 int uname(struct utsname *buf)
 {
     if (!buf) { errno = EINVAL; return -1; }
@@ -3830,8 +3822,6 @@ int uname(struct utsname *buf)
     strncpy(buf->machine, "x86_64", SYS_NMLN);
     return 0;
 }
-
-/* ---- resource limits ---- */
 
 int getrlimit(int resource, struct rlimit *rlim)
 {
@@ -3856,8 +3846,6 @@ int getrusage(int who, struct rusage *usage)
     memset(usage, 0, sizeof(*usage));
     return 0;
 }
-
-/* ---- locale ---- */
 
 static char g_locale_buf[] = "C";
 static struct lconv g_locale = {0};
@@ -3908,8 +3896,6 @@ struct lconv *localeconv(void)
     return &g_locale;
 }
 
-/* ---- wchar / multibyte ---- */
-
 size_t mbstowcs(wchar_t *dst, const char *src, size_t len)
 {
     if (!src) return 0;
@@ -3956,8 +3942,6 @@ int wctomb(char *s, wchar_t wchar)
     *s = (char)wchar;
     return 1;
 }
-
-/* ---- wchar string functions ---- */
 
 size_t wcslen(const wchar_t *s)
 {
@@ -4127,8 +4111,6 @@ wint_t btowc(int c)
     return (wint_t)c;
 }
 
-/* ---- epoll/eventfd stubs ---- */
-
 int epoll_create(int size)
 {
     (void)size;
@@ -4187,8 +4169,6 @@ int eventfd_write(int fd, eventfd_t value)
     return -1;
 }
 
-/* ---- regex stubs ---- */
-
 int regcomp(regex_t *preg, const char *regex, int cflags)
 {
     (void)preg;
@@ -4224,8 +4204,6 @@ void regfree(regex_t *preg)
     (void)preg;
 }
 
-/* ---- glob/fnmatch stubs ---- */
-
 int glob(const char *pattern, int flags, int (*errfunc)(const char *epath, int eerrno), glob_t *pglob)
 {
     (void)pattern;
@@ -4257,14 +4235,6 @@ int fnmatch(const char *pattern, const char *string, int flags)
     return FNM_NOMATCH;
 }
 
-/* ---- ifaddrs ----
- * ImplusOS has a single IPv4 NIC plus loopback. There is no kernel API to
- * enumerate interface addresses, so the primary interface's address is
- * discovered with the standard connected-UDP-socket / getsockname() trick
- * (no packets are sent for a datagram socket), and loopback is synthesised.
- * Enough for interface enumeration / network-change detection to see a
- * usable IPv4 interface. */
-
 #ifndef IFF_UP
 #define IFF_UP          0x0001u
 #define IFF_BROADCAST   0x0002u
@@ -4274,7 +4244,7 @@ int fnmatch(const char *pattern, const char *string, int flags)
 #endif
 
 struct ifaddrs_node {
-    struct ifaddrs      pub;    /* must be first: freeifaddrs frees this ptr */
+    struct ifaddrs      pub;
     char                name[16];
     struct sockaddr_in  addr;
     struct sockaddr_in  netmask;
@@ -4307,7 +4277,6 @@ int getifaddrs(struct ifaddrs **ifap)
     struct ifaddrs_node *head = NULL;
     struct ifaddrs_node *tail = NULL;
 
-    /* loopback */
     struct ifaddrs_node *lo = ifaddrs_make("lo", htonl(0x7f000001u),
                                            htonl(0xff000000u),
                                            IFF_UP | IFF_RUNNING | IFF_LOOPBACK);
@@ -4315,14 +4284,12 @@ int getifaddrs(struct ifaddrs **ifap)
         head = tail = lo;
     }
 
-    /* primary IPv4 interface, discovered via getsockname() on a UDP socket
-     * "connected" to an arbitrary public address. */
     int s = socket(AF_INET, SOCK_DGRAM, 0);
     if (s >= 0) {
         struct sockaddr_in probe;
         memset(&probe, 0, sizeof(probe));
         probe.sin_family = AF_INET;
-        probe.sin_addr.s_addr = htonl(0x08080808u); /* 8.8.8.8 */
+        probe.sin_addr.s_addr = htonl(0x08080808u);
         probe.sin_port = htons(53);
         struct sockaddr_in local;
         socklen_t ll = sizeof(local);
@@ -4332,7 +4299,7 @@ int getifaddrs(struct ifaddrs **ifap)
             local.sin_addr.s_addr != htonl(0x7f000001u)) {
             struct ifaddrs_node *eth =
                 ifaddrs_make("eth0", local.sin_addr.s_addr,
-                             htonl(0xffffff00u), /* assume /24 */
+                             htonl(0xffffff00u),
                              IFF_UP | IFF_RUNNING | IFF_BROADCAST |
                                  IFF_MULTICAST);
             if (eth) {
@@ -4359,7 +4326,7 @@ void freeifaddrs(struct ifaddrs *ifa)
 {
     while (ifa) {
         struct ifaddrs *next = ifa->ifa_next;
-        free(ifa); /* pub is the first member of ifaddrs_node */
+        free(ifa);
         ifa = next;
     }
 }
