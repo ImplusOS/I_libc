@@ -2873,12 +2873,10 @@ double difftime(time_t t1, time_t t0)
 
 char *getcwd(char *buf, size_t size)
 {
-    int64_t result = (int64_t)syscall2(SYSCALL_GETCWD, (uint64_t)(uintptr_t)buf, (uint64_t)size);
-    if (result < 0) {
-        errno = (int)-result;
-        return NULL;
-    }
-    return buf;
+    (void)buf;
+    (void)size;
+    errno = ENOSYS;
+    return NULL;
 }
 
 int chdir(const char *path)
