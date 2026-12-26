@@ -45,7 +45,7 @@
 #endif
 
 typedef struct {
-    uint32_t size;
+    uint64_t size;
     uint8_t  is_dir;
     uint8_t  exists;
 } os_file_stat_t;
@@ -53,8 +53,8 @@ typedef struct {
 typedef struct {
     char     name[256];
     uint8_t  is_dir;
-    uint8_t  reserved[3];
-    uint32_t size;
+    uint8_t  reserved[7];
+    uint64_t size;
 } os_file_dirent_t;
 
 typedef struct {
@@ -3198,8 +3198,97 @@ char *inet_ntoa(struct in_addr in)
     return buf;
 }
 
+static const char *ntop_v6(const uint8_t *bytes, char *dst, socklen_t size)
+{
+    uint16_t group[8];
+    int best = -1, best_count = 1;
+    for (int i = 0; i < 8; ++i) {
+        group[i] = (uint16_t)(((unsigned)bytes[2 * i] << 8) | bytes[2 * i + 1]);
+    }
+    for (int i = 0; i < 8; ++i) {
+        int count = 0;
+        while (i + count < 8 && group[i + count] == 0u) ++count;
+        if (count > best_count) {
+            best = i;
+            best_count = count;
+        }
+        if (count > 0) i += count - 1;
+    }
+    char text[INET6_ADDRSTRLEN];
+    size_t used = 0;
+    for (int i = 0; i < 8; ++i) {
+        if (i == best) {
+            text[used++] = ':';
+            if (i + best_count == 8) text[used++] = ':';
+            i += best_count - 1;
+            continue;
+        }
+        used += (size_t)snprintf(text + used, sizeof(text) - used, "%s%x", i != 0 ? ":" : "",
+                                 (unsigned)group[i]);
+    }
+    text[used] = '\0';
+    if (used >= size) {
+        errno = ENOSPC;
+        return NULL;
+    }
+    memcpy(dst, text, used + 1u);
+    return dst;
+}
+
+static int pton_v6(const char *src, uint8_t *dst)
+{
+    uint8_t out[16] = { 0 };
+    int at = 0, gap = -1;
+    const char *p = src;
+    if (p[0] == ':' && p[1] != ':') return 0;
+    while (*p != '\0') {
+        if (p[0] == ':' && p[1] == ':') {
+            if (gap >= 0) return 0;
+            gap = at;
+            p += 2;
+            continue;
+        }
+        if (*p == ':') {
+            if (p[1] == '\0') return 0;
+            ++p;
+        }
+        unsigned value = 0;
+        int digits = 0;
+        const char *start = p;
+        for (; digits < 5; ++digits, ++p) {
+            const char c = *p;
+            const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                              : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+            if (digit < 0) break;
+            value = value * 16u + (unsigned)digit;
+        }
+        if (*p == '.') {
+            struct in_addr v4;
+            if (at > 12 || !inet_aton(start, &v4)) return 0;
+            memcpy(out + at, &v4, sizeof(v4));
+            at += 4;
+            break;
+        }
+        if (digits == 0 || digits > 4 || at > 14 || (*p != ':' && *p != '\0')) return 0;
+        out[at++] = (uint8_t)(value >> 8);
+        out[at++] = (uint8_t)value;
+    }
+    if (gap >= 0) {
+        if (at == 16) return 0;
+        memmove(out + gap + 16 - at, out + gap, (size_t)(at - gap));
+        memset(out + gap, 0, (size_t)(16 - at));
+    } else if (at != 16) {
+        return 0;
+    }
+    memcpy(dst, out, sizeof(out));
+    return 1;
+}
+
 const char *inet_ntop(int af, const void *src, char *dst, socklen_t size)
 {
+    if (af == AF_INET6 && src != NULL && dst != NULL) {
+        return ntop_v6(src, dst, size);
+    }
     if (af != AF_INET) {
         errno = EAFNOSUPPORT;
         return NULL;
@@ -3219,6 +3308,9 @@ const char *inet_ntop(int af, const void *src, char *dst, socklen_t size)
 
 int inet_pton(int af, const char *src, void *dst)
 {
+    if (af == AF_INET6 && src != NULL && dst != NULL) {
+        return pton_v6(src, dst);
+    }
     if (af != AF_INET) {
         errno = EAFNOSUPPORT;
         return -1;

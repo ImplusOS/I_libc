@@ -18,6 +18,9 @@ struct sockaddr_in {
     unsigned char  sin_zero[8];
 };
 
+#define INET_ADDRSTRLEN  16
+#define INET6_ADDRSTRLEN 46
+
 #define INADDR_ANY       0x00000000u
 #define INADDR_LOOPBACK  0x7f000001u
 #define IN_MULTICAST(a)  ((((uint32_t)(a)) & 0xf0000000u) == 0xe0000000u)
