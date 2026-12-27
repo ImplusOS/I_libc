@@ -1448,6 +1448,8 @@ int accept(int sockfd, struct sockaddr* addr, socklen_t* addrlen)
     return fd;
 }
 
+#define POSIX_SOCKET_CHUNK 32768u
+
 ssize_t send(int sockfd, const void* buf, size_t len, int flags)
 {
     posix_fd_state_t* state = posix_fd_state(sockfd);
@@ -1463,14 +1465,24 @@ ssize_t send(int sockfd, const void* buf, size_t len, int flags)
         errno = EBADF;
         return -1;
     }
+    size_t sent = 0u;
     for (;;) {
-        int32_t result = socket_send(sockfd, buf, (uint32_t)len);
+        const size_t left = len - sent;
+        int32_t result = socket_send(sockfd, (const uint8_t *)buf + sent,
+                                     left > POSIX_SOCKET_CHUNK ? POSIX_SOCKET_CHUNK : (uint32_t)left);
         if (result < 0) {
+            if (sent != 0u) return (ssize_t)sent;
             posix_set_errno_from_status(result);
             return -1;
         }
-        if (result > 0 || len == 0u) {
-            return (ssize_t)result;
+        sent += (size_t)result;
+        if (sent == len || (result > 0 && len <= POSIX_SOCKET_CHUNK)) {
+            return (ssize_t)sent;
+        }
+        if (result > 0) continue;
+        if (sent != 0u && ((flags & MSG_DONTWAIT) != 0 ||
+                           (state->status_flags & O_NONBLOCK) != 0)) {
+            return (ssize_t)sent;
         }
         if ((flags & MSG_DONTWAIT) != 0 ||
             (state->status_flags & O_NONBLOCK) != 0) {
@@ -1479,6 +1491,7 @@ ssize_t send(int sockfd, const void* buf, size_t len, int flags)
         }
         socket_info_t info;
         if (socket_get_info(sockfd, &info) < 0 || info.state != 4u) {
+            if (sent != 0u) return (ssize_t)sent;
             errno = EPIPE;
             return -1;
         }
@@ -1501,8 +1514,10 @@ ssize_t recv(int sockfd, void* buf, size_t len, int flags)
         errno = EBADF;
         return -1;
     }
+    const uint32_t room = len > POSIX_SOCKET_CHUNK ? POSIX_SOCKET_CHUNK : (uint32_t)len;
+    bool ended = false;
     for (;;) {
-        int32_t result = socket_recv(sockfd, buf, (uint32_t)len);
+        int32_t result = socket_recv(sockfd, buf, room);
         if (result < 0) {
             posix_set_errno_from_status(result);
             return -1;
@@ -1510,10 +1525,20 @@ ssize_t recv(int sockfd, void* buf, size_t len, int flags)
         if (result != 0 || len == 0u) {
             return (ssize_t)result;
         }
-        socket_info_t info;
-        if (socket_get_info(sockfd, &info) < 0 ||
-            (info.state != 4u && info.state != 5u && info.state != 6u)) {
+        if (ended) {
             return 0;
+        }
+        socket_info_t info;
+        if (socket_get_info(sockfd, &info) < 0) {
+            return 0;
+        }
+        if (info.state != 4u && info.state != 5u && info.state != 6u) {
+            if (info.error > 0) {
+                errno = info.error;
+                return -1;
+            }
+            ended = true;
+            continue;
         }
         if ((flags & MSG_DONTWAIT) != 0 ||
             (state->status_flags & O_NONBLOCK) != 0) {
