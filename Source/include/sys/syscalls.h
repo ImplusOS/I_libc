@@ -109,6 +109,7 @@
 #define SYSCALL_FTRUNCATE         173ULL
 #define SYSCALL_RENAME            175ULL
 #define SYSCALL_FD_POLL           179ULL
+#define SYSCALL_EVENT_WAIT        301ULL
 #define SYSCALL_FUTEX             180ULL
 #define SYSCALL_CLONE             181ULL
 #define SYSCALL_TKILL             186ULL

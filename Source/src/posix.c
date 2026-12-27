@@ -1190,6 +1190,18 @@ int ioctl(int fd, unsigned long request, ...)
     return -1;
 }
 
+#define EVENT_WAIT_SLICE_MS 10u
+
+static uint64_t events_seen(void)
+{
+    return syscall2(SYSCALL_EVENT_WAIT, 0u, 0u);
+}
+
+static void wait_for_event(uint64_t seen)
+{
+    (void)syscall2(SYSCALL_EVENT_WAIT, seen, EVENT_WAIT_SLICE_MS);
+}
+
 int select(int nfds, fd_set* readfds, fd_set* writefds, fd_set* exceptfds,
            struct timeval* timeout)
 {
@@ -1222,6 +1234,7 @@ int select(int nfds, fd_set* readfds, fd_set* writefds, fd_set* exceptfds,
     timeval_to_ms(timeout, &wait_ms);
     uint64_t deadline = get_uptime_ms() + wait_ms;
     for (;;) {
+        const uint64_t seen = events_seen();
         if (readfds) FD_ZERO(readfds);
         if (writefds) FD_ZERO(writefds);
         if (exceptfds) FD_ZERO(exceptfds);
@@ -1254,7 +1267,7 @@ int select(int nfds, fd_set* readfds, fd_set* writefds, fd_set* exceptfds,
             if (fd_ready) ++count;
         }
         if (count != 0 || (timeout && get_uptime_ms() >= deadline)) return count;
-        sleep_ms(1u);
+        wait_for_event(seen);
     }
 }
 
@@ -1267,6 +1280,7 @@ int poll(struct pollfd* fds, nfds_t nfds, int timeout)
     uint64_t deadline = get_uptime_ms() +
         (timeout >= 0 ? (uint64_t)timeout : 0u);
     for (;;) {
+        const uint64_t seen = events_seen();
         int count = 0;
         for (nfds_t i = 0; i < nfds; ++i) {
             posix_fd_state_t* state = posix_fd_state(fds[i].fd);
@@ -1284,7 +1298,7 @@ int poll(struct pollfd* fds, nfds_t nfds, int timeout)
         }
         if (count != 0 || (timeout >= 0 && get_uptime_ms() >= deadline))
             return count;
-        sleep_ms(1u);
+        wait_for_event(seen);
     }
 }
 
@@ -1347,6 +1361,7 @@ int connect(int sockfd, const struct sockaddr* addr, socklen_t addrlen)
             }
             uint64_t existing_deadline = get_uptime_ms() + 10000u;
             for (;;) {
+                const uint64_t seen = events_seen();
                 if (socket_get_info(sockfd, &info) < 0) {
                     errno = EIO;
                     return -1;
@@ -1360,7 +1375,7 @@ int connect(int sockfd, const struct sockaddr* addr, socklen_t addrlen)
                     errno = ETIMEDOUT;
                     return -1;
                 }
-                sleep_ms(1u);
+                wait_for_event(seen);
             }
         }
     }
@@ -1382,6 +1397,7 @@ int connect(int sockfd, const struct sockaddr* addr, socklen_t addrlen)
 
     uint64_t deadline = get_uptime_ms() + 10000u;
     for (;;) {
+        const uint64_t seen = events_seen();
         if (socket_get_info(sockfd, &info) < 0) {
             errno = EIO;
             return -1;
@@ -1395,7 +1411,7 @@ int connect(int sockfd, const struct sockaddr* addr, socklen_t addrlen)
             errno = ETIMEDOUT;
             return -1;
         }
-        sleep_ms(1u);
+        wait_for_event(seen);
     }
 }
 
@@ -1467,6 +1483,7 @@ ssize_t send(int sockfd, const void* buf, size_t len, int flags)
     }
     size_t sent = 0u;
     for (;;) {
+        const uint64_t seen = events_seen();
         const size_t left = len - sent;
         int32_t result = socket_send(sockfd, (const uint8_t *)buf + sent,
                                      left > POSIX_SOCKET_CHUNK ? POSIX_SOCKET_CHUNK : (uint32_t)left);
@@ -1495,7 +1512,7 @@ ssize_t send(int sockfd, const void* buf, size_t len, int flags)
             errno = EPIPE;
             return -1;
         }
-        sleep_ms(1u);
+        wait_for_event(seen);
     }
 }
 
@@ -1517,6 +1534,7 @@ ssize_t recv(int sockfd, void* buf, size_t len, int flags)
     const uint32_t room = len > POSIX_SOCKET_CHUNK ? POSIX_SOCKET_CHUNK : (uint32_t)len;
     bool ended = false;
     for (;;) {
+        const uint64_t seen = events_seen();
         int32_t result = socket_recv(sockfd, buf, room);
         if (result < 0) {
             posix_set_errno_from_status(result);
@@ -1545,7 +1563,7 @@ ssize_t recv(int sockfd, void* buf, size_t len, int flags)
             errno = EAGAIN;
             return -1;
         }
-        sleep_ms(1u);
+        wait_for_event(seen);
     }
 }
 
